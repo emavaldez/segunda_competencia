@@ -110,6 +110,7 @@ El paso a paso de la clase está en [`aula/HOJA_DE_CLASE.md`](aula/HOJA_DE_CLASE
 | `aula/medio.py` | E2 |
 | `aula/medidas.py` | el corte |
 | `aula/reglas.py` | qué lista se recomienda y los semáforos |
+| `aula/medido_previo.json` | lo medido de 201906 a 201911 (simulado igual que la clase, ganancias por estrategia): con eso las reglas C1 y C2 deciden desde el primer mes |
 | `aula/tablero_aula.py` | el reporte |
 
 Para armar el estado desde cero (reentrena mes a mes de 201912 a 202006):

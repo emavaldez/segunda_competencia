@@ -17,8 +17,10 @@ declara `alternativa_robusta`). Devuelve:
 Cambio a mano: si dec_mes["cambio_a_mano"] = {usar, motivo}, ese `usar` gana y queda marcado; la regla se sigue calculando.
 El corte no se mueve nunca desde acá: C2 sólo informa.
 """
+import json
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Callable
 
 import numpy as np
@@ -98,11 +100,28 @@ def peor(*estados):
 
 # ---------------------------------------------------------------- contexto
 
+MEDIDO_PREVIO = Path(__file__).with_name("medido_previo.json")
+
+
+def medido_previo():
+    """Lo medido antes del primer mes del estado, simulado igual que la clase ({mes: {"estrategia", "medido", "pareado"}}):
+    con eso C1 y C2 deciden desde el primer mes en vez de esperar a juntar sus meses. Sin el archivo, nada."""
+    return json.loads(MEDIDO_PREVIO.read_text(encoding="utf-8")) if MEDIDO_PREVIO.exists() else {}
+
+
+def _medidos(c):
+    """Los meses con la clase ya conocida al decidir en `c.mes` (hasta m − 2), en orden: los previos y los del estado (si
+    un mes está en los dos, vale el del estado)."""
+    tope = C.sumar_meses(c.mes, -2)
+    return [(int(m), d) for m, d in sorted({**c.previa, **c.hist}.items()) if int(m) <= tope]
+
+
 @dataclass
 class Ctx:
     dec: dict
     hist: dict
     config: dict
+    previa: dict = field(default_factory=dict)   # medido_previo(): lo medido antes del primer mes del estado
 
     @property
     def mes(self):
@@ -291,36 +310,48 @@ def _d1(c):
 
 def _c1(c):
     cfg = U["c1"]
-    pares = [d["pareado"][f"retador|{TITULAR}"]["banda"] for m, d in sorted(c.hist.items()) if int(m) <= c.mes
-             and not d.get("no_medible") and f"retador|{TITULAR}" in (d.get("pareado") or {})]
-    if len(pares) < cfg["meses"]:
-        return res(f"{len(pares)} de {cfg['meses']} meses medidos con retador", GRIS)
+    clave = f"retador|{TITULAR}"
+    meses = [(m, d["pareado"][clave]["banda"]) for m, d in _medidos(c) if not d.get("no_medible") and clave in (d.get("pareado") or {})]
+    pares = [p for _, p in meses]
+    if not pares:
+        return res(f"Todavía no hay meses medidos con E2 (la regla decide con {cfg['meses']}).", GRIS)
     dif, ds = np.array([p["dif"] for p in pares]), np.array([p["desvio"] for p in pares])
+    n, a_favor = len(dif), int((dif > 0).sum())
+    resumen = (f"E2 contra E1 (banda de cortes 2-5 %), {meses[0][0]}-{meses[-1][0]}: {millones(dif.mean())} por mes en promedio; "
+               f"E2 ganó {a_favor} de {n} meses.")
+    if n < cfg["meses"]:
+        # con menos meses que los que pide la regla se muestra lo medido, pero no decide
+        k = cfg["meses"] - n
+        return res(f"{resumen}\n{'Falta 1 mes medido' if k == 1 else f'Faltan {k} meses medidos'} para que la regla decida.", GRIS)
     errores = dif.mean() / (dif.std(ddof=1) / math.sqrt(len(dif))) if dif.std(ddof=1) > 0 else math.inf * np.sign(dif.mean())
     remuestreo = 0.5 * (1 + math.erf(dif.sum() / math.sqrt((ds ** 2).sum()) / math.sqrt(2)))
     ult = dif[-cfg["ultimos"]:]
     pruebas = {"media": errores > cfg["errores"], "meses a favor": (dif > 0).mean() >= cfg["a_favor"], "remuestreo": remuestreo >= cfg["remuestreo"],
                "últimos": ult.mean() > 0 and (ult > 0).sum() >= cfg["ultimos_a_favor"]}
     falta = [k for k, ok in pruebas.items() if not ok]
-    valor = (f"media {millones(dif.mean())} ({num(errores)} errores estándar); a favor {(dif > 0).sum()} de {len(dif)}; remuestreo {num(remuestreo, 3)}; "
-             f"últimos {len(ult)}: {millones(ult.mean())}" + (f". No pasa: {', '.join(falta)}" if falta else ""))
+    valor = (f"{resumen}\n{num(errores)} errores estándar; remuestreo {num(remuestreo, 3)}; últimos {len(ult)}: {millones(ult.mean())} por mes.\n"
+             + (f"No pasa ({', '.join(falta)}): E1 sigue de titular." if falta else "Pasa todas las pruebas."))
     return res(valor, VERDE if falta else AMARILLO, not falta)
 
 
 def _c2(c):
     cfg = U["c2"]
     vig = f"{100 * ((c.dec.get('corte') or {}).get('fraccion') or c.config.get('corte') or 0.028):.1f}"
-    ms = [d["medido"][TITULAR]["grilla"] for m, d in sorted(c.hist.items()) if int(m) <= c.mes and (d.get("medido") or {}).get(TITULAR, {}).get("grilla")]
-    ms = ms[-cfg["ultimos"]:]
+    medidos = [(m, d["medido"][TITULAR]["grilla"]) for m, d in _medidos(c) if (d.get("medido") or {}).get(TITULAR, {}).get("grilla")]
+    medidos = medidos[-cfg["ultimos"]:]
+    ms = [g for _, g in medidos]
     if len(ms) < cfg["ultimos"] or vig not in ms[0]:
-        return res(f"{len(ms)} de {cfg['ultimos']} meses medidos", GRIS)
+        return res(f"{len(ms)} de {cfg['ultimos']} meses medidos (la regla compara los últimos {cfg['ultimos']}).", GRIS)
     difs = {g: sum(m[g] - m[vig] for m in ms) for g in ms[0] if g != vig}
     mejores = {g: s for g, s in difs.items() if s > cfg["suma"] and all(m[g] > m[vig] for m in ms)}
-    texto = "; ".join(f"{g.replace('.', ',')} %: {millones(s)}" for g, s in sorted(difs.items()))
+    coma = lambda g: g.replace(".", ",")
+    detalle = (f"Cuánto habría ganado cada corte de más (+) o de menos (−) que el {coma(vig)} %, sumando {medidos[0][0]}-{medidos[-1][0]}: "
+               + " · ".join(f"{coma(g)} %: {millones(s)}" for g, s in sorted(difs.items())))
     if mejores:
         g = max(mejores, key=mejores.get)
-        return res(f"{g.replace('.', ',')} % le ganó al {vig.replace('.', ',')} % en los {len(ms)} últimos meses por {millones(mejores[g])} (sólo informa; el corte no se mueve). {texto}", AMARILLO, True, nota=g)
-    return res(f"ninguno le ganó al {vig.replace('.', ',')} % en los {len(ms)} últimos meses por más de {num(cfg['suma'] / M, 0)} M. {texto}", VERDE)
+        return res(f"El {coma(g)} % le ganó al {coma(vig)} % los {len(ms)} meses, por {millones(mejores[g])}. Sólo informa: el corte no se mueve.\n{detalle}",
+                   AMARILLO, True, nota=g)
+    return res(f"Sigue el {coma(vig)} %: ningún corte le ganó los {len(ms)} meses por más de {num(cfg['suma'] / M, 0)} M.\n{detalle}", VERDE)
 
 
 def _c3(c):
@@ -432,7 +463,7 @@ def veredicto(c, por, sem):
 
 
 def evaluar(dec_mes, historia, config):
-    c = Ctx(dec_mes, historia, config or {})
+    c = Ctx(dec_mes, historia, config or {}, medido_previo())
     med = {r.id: r.medir(c) for r in REGLAS + SIGUIENTE}
     id_regla, entrega, motivo = elegir_entrega(c, med)
     filas = [_fila(r, med[r.id]) for r in REGLAS] + [dict(_fila(B6, res("—", VERDE, id_regla == "B6")))] + [_fila(r, med[r.id]) for r in SIGUIENTE]

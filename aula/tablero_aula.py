@@ -25,6 +25,12 @@ GANANCIA, COSTO = 1_072_500, 27_500
 CIEGO_DESDE = 202005   # en modo a ciegas la verdad de este mes (y la de los siguientes) no se muestra
 
 from reglas import UMBRALES  # noqa: E402  (un solo diccionario de umbrales, con su porqué)
+import reglas as R  # noqa: E402
+
+# Lo que se escribe en m − 2 cuando llega m: en el mes m sólo se conoce lo medido hasta m − 2.
+MEDIDO = ("real", "medido", "curvas", "pareado", "no_medible")
+# Las cuatro estrategias del tablero y su nombre en decisiones[mes]["medido"].
+CUATRO = (("E1", "modelo"), ("E2", "retador"), ("E3", "grande"), ("E4", "respaldo"))
 
 
 def _limpio(o):
@@ -65,6 +71,45 @@ def enmascarar(dec, desde=CIEGO_DESDE):
     return dec
 
 
+def _sumar(m, k):
+    return ((m // 100) * 12 + m % 100 - 1 + k) // 12 * 100 + ((m % 100 - 1 + k) % 12) + 1
+
+
+def reglas_al_dia(dec):
+    """C1 y C2 de cada mes, recalculadas con lo que se sabía en ese mes (lo medido hasta m − 2): así los meses viejos
+    muestran lo medido con el mismo texto que los nuevos. Si un mes no se puede recalcular, queda lo guardado."""
+    siguiente = {r.id: r for r in R.SIGUIENTE if r.id in ("C1", "C2")}
+    previa = R.medido_previo()
+    for m, d in dec.items():
+        filas = [r for r in d.get("reglas") or [] if r.get("id") in siguiente]
+        if not filas or "mes" not in d:
+            continue
+        tope = _sumar(int(m), -2)
+        hist = {k: v if int(k) <= tope else {c: x for c, x in v.items() if c not in MEDIDO}
+                for k, v in dec.items() if int(k) <= int(m)}
+        try:   # es sólo el texto del tablero: un mes raro no tiene que dejar al tablero sin generar
+            nuevas = {i: siguiente[i].medir(R.Ctx(d, hist, {}, previa)) for i in siguiente}
+        except Exception:
+            continue
+        for r in filas:
+            r.update(valor=nuevas[r["id"]]["valor"], estado=nuevas[r["id"]]["estado"])
+    return dec
+
+
+def quien_gano(dec, previa):
+    """En cada mes, la ganancia al corte de las cuatro estrategias en los meses ya medidos (hasta m − 2), incluidos los
+    previos al estado (reglas.medido_previo)."""
+    medidos = []
+    for m, d in sorted({**previa, **dec}.items(), key=lambda kv: int(kv[0])):
+        med = d.get("medido") or {}
+        g = {e: (med.get(clave) or {}).get("lista") for e, clave in CUATRO}
+        if any(v is not None for v in g.values()):
+            medidos.append(dict(mes=int(m), entregada=d.get("estrategia"), **g))
+    for m, d in dec.items():
+        d["quien_gano"] = [f for f in medidos if f["mes"] <= _sumar(int(m), -2)]
+    return dec
+
+
 def generar(decisiones, destino, modo=None):
     """Escribe el tablero en `destino` y devuelve la ruta."""
     if isinstance(decisiones, (str, Path)):
@@ -73,8 +118,10 @@ def generar(decisiones, destino, modo=None):
     dec = dict(sorted(dec.items(), key=lambda kv: int(kv[0])))
     ultimo = list(dec)[-1]
     modo = modo or dec[ultimo].get("modo") or "simulacion"
+    dec = reglas_al_dia(dec)
     if modo == "ensayo":
         dec = enmascarar(dec)
+    dec = quien_gano(dec, R.medido_previo())   # después de tapar: en modo a ciegas no muestra lo medido tapado
     # aula.py escribe tablero.html y lo copia a tablero_<mes>.html: el archivo que se entrega lleva el nombre del mes
     archivo = f"tablero_{ultimo}.html" if Path(destino).name == "tablero.html" else Path(destino).name
     datos = dict(decisiones=dec, ultimo=ultimo, modo=modo, umbrales=UMBRALES, ganancia=GANANCIA, costo=COSTO,
@@ -476,15 +523,36 @@ function gTiempos() {
   poner(c, svg(c, s, 'Tiempo de cada etapa'));
 }
 
-const ST = {verde: ['ok', 'st-ok'], amarillo: ['aviso', 'st-w'], rojo: ['rojo', 'st-x'], gris: ['sin dato', 'st-g']};
+const ST = {verde: ['ok', 'st-ok'], amarillo: ['aviso', 'st-w'], rojo: ['rojo', 'st-x'], gris: ['sin decidir', 'st-g']};
 const estado = e => { const [t, c] = ST[e] || ST.gris; return `<span class="st ${c}">${t}</span>`; };
+// el primer renglón del valor es la lectura; los siguientes, el detalle
+const valorHtml = v => String(v == null ? '' : v).split('\n').map((l, i) => i ? `<div style="color:var(--ink2);margin-top:4px">${esc(l)}</div>` : `<b>${esc(l)}</b>`).join('');
+const CUATRO = [['E1', 'E1 chico', 'modelo'], ['E2', 'E2 mediano', 'retador'], ['E3', 'E3 grande', 'grande'], ['E4', 'E4 mes anterior', 'respaldo']];
+function tQuienGano(dd) {
+  const fs = dd.quien_gano || [], tit = '<h3 style="margin-top:28px">Quién ganó cada mes</h3>';
+  if (!fs.length) return tit + '<div class="vacio">Todavía no hay meses medidos: la clase de un mes se conoce dos meses después.</div>';
+  const gano = CUATRO.map(() => 0);
+  const filas = fs.map(f => {
+    const v = CUATRO.map(q => f[q[0]]), mx = Math.max(...v.filter(x => x != null));
+    const top = CUATRO.map((q, i) => i).filter(i => v[i] === mx), resto = v.filter(x => x != null && x !== mx);
+    top.forEach(i => { gano[i] += 1; });
+    const celdas = CUATRO.map((q, i) => `<td>${v[i] == null ? '—' : top.includes(i) ? `<b>${nf(v[i] / 1e6)}</b>` : nf(v[i] / 1e6)}${f.entregada === q[2] ? ' ●' : ''}</td>`).join('');
+    const quien = top.length > 1 ? 'Empate: ' + top.map(i => CUATRO[i][1]).join(' y ') : CUATRO[top[0]][1];
+    const por = top.length === 1 && resto.length ? ` <span style="color:var(--ink2)">por ${nf((mx - Math.max(...resto)) / 1e6)} M</span>` : '';
+    return `<tr><td class="izq">${f.mes}</td>${celdas}<td class="izq"><b>${quien}</b>${por}</td></tr>`;
+  }).join('');
+  return tit + '<p style="color:var(--ink2);margin:4px 0 10px">Ganancia al corte de cada estrategia, en millones, medida dos meses después. En negrita, la que ganó; ● la que se entregó.</p>' +
+    `<table class="tbl"><tr><th class="izq">Mes</th>${CUATRO.map(q => `<th>${q[1]}</th>`).join('')}<th class="izq">Ganó</th></tr>${filas}` +
+    `<tr><td class="izq"><b>Meses ganados</b></td>${gano.map(n => `<td><b>${n}</b></td>`).join('')}<td></td></tr></table>`;
+}
 const alertas = i => (dec(i).reglas || []).filter(r => r.estado && r.estado !== 'verde' && r.estado !== 'gris').length;
 function tAlertas() {
   const el = $('ind-alertas'), dd = dec(S.sel), rs = dd.reglas || []; if (!el) return;
   el.innerHTML = rs.length ? `<table class="tbl"><tr><th class="izq">Estado</th><th class="izq">Indicador</th><th>Valor</th><th>Referencia</th><th class="izq">Acción</th></tr>` +
-    rs.map(r => `<tr><td class="izq">${estado(r.estado)}</td><td class="izq"><b>${esc(r.id)}</b> ${esc(r.nombre)}</td><td class="ancho"><b>${esc(r.valor)}</b></td>` +
+    rs.map(r => `<tr><td class="izq">${estado(r.estado)}</td><td class="izq"><b>${esc(r.id)}</b> ${esc(r.nombre)}</td><td class="izq ancho">${valorHtml(r.valor)}</td>` +
       `<td class="ancho" style="color:var(--ink2)">${esc(r.umbral)}</td><td class="izq ancho">${r.disparo || (r.estado !== 'verde' && r.estado !== 'gris') ? esc(r.accion) : '—'}</td></tr>`).join('') + '</table>'
     : '<div class="vacio">Este mes no tiene reglas evaluadas</div>';
+  el.innerHTML += tQuienGano(dd);
   const res = $('ind-resumen'), v = dd.veredicto || {}, n = alertas(S.sel);
   if (res) res.innerHTML = `${estado(v.estado)} <b>${esc(v.nombre || '')}</b> <span style="color:var(--ink2)">· ${n} aviso${n === 1 ? '' : 's'} de ${rs.length} indicadores</span>` +
     (v.texto ? `<br><span style="color:var(--ink2)">${esc(v.texto)}</span>` : '');
