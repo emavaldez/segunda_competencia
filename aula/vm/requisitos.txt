@@ -1,0 +1,9 @@
+# Lo que usa el aula (aula/, comun/ y los train.py congelados en el estado), con las versiones de la Mac
+# (aula/entorno_aula.txt). pandas y numpy entran en la clave de fe_historico (aula/guardadas.py): tienen que ser éstas.
+numpy==2.5.2
+pandas==3.0.5
+pyarrow==25.0.1
+lightgbm==4.7.0
+scipy==1.18.1
+scikit-learn==1.9.0
+optuna==4.9.0

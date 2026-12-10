@@ -1,0 +1,9 @@
+datos
+cache
+aula_estado*/
+aula_seco*/
+aula_ensayo_*
+__pycache__/
+*.pyc
+.DS_Store
+.venv/
