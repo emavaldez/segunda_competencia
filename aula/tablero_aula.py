@@ -91,8 +91,8 @@ def reglas_al_dia(dec):
             nuevas = {i: siguiente[i].medir(R.Ctx(d, hist, {}, previa)) for i in siguiente}
         except Exception:
             continue
-        for r in filas:
-            r.update(valor=nuevas[r["id"]]["valor"], estado=nuevas[r["id"]]["estado"])
+        for r in filas:   # la fila entera, con el texto de hoy: lo guardado en un mes viejo puede tener otra redacción
+            r.update(R._fila(siguiente[r["id"]], nuevas[r["id"]]))
     return dec
 
 

@@ -408,7 +408,7 @@ REGLAS = (
 SIGUIENTE = (
     Regla("C1", "El retador pasa a titular (mes siguiente)", "", f"banda pareada media > {U['c1']['errores']} errores estándar, ≥ {int(100 * U['c1']['a_favor'])} % de meses a favor, "
           f"remuestreo ≥ {num(U['c1']['remuestreo'], 3)}, últimos {U['c1']['ultimos']} con media > 0 y {U['c1']['ultimos_a_favor']} a favor; al menos {U['c1']['meses']} meses medidos",
-          "Si pasa, el retador es el titular del mes siguiente (el train.py se cambia fuera de clase, nunca durante una).", _c1, True),
+          "Si pasa, el retador es el titular del mes siguiente: lo decide el grupo y el train.py se cambia fuera de clase, nunca durante una.", _c1, True),
     Regla("C2", "Corte (mes siguiente)", "", f"fijo; informa si otro valor de la grilla le ganó al vigente {U['c2']['ultimos']} meses seguidos y la suma supera {num(U['c2']['suma'] / M, 0)} M",
           "Sólo informa: el corte vigente no se mueve en el aula. Un mes no elige corte.", _c2, True),
     Regla("C3", "Semillas (mes siguiente)", "", f"lista del titular pasado el minuto {U['minuto'][0]}",
