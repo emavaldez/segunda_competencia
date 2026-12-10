@@ -2,6 +2,8 @@
 
 El instructivo para operar el pipeline en clase, mes por mes.
 
+**Versión de una página, con los comandos de emergencia:** [`GUIA_RAPIDA.md`](GUIA_RAPIDA.md).
+
 - **Las cuatro listas salen todos los meses**, cada una en `aula_estado/lista/<mes>/`: E1 chico, E2 mediano, E3 grande y
   E4 mes anterior. Se elige cuál se sube.
 - **Nada se corta ni se achica solo por el reloj.** Si un mes se pasa de tiempo, se corta a mano con Ctrl-C.
