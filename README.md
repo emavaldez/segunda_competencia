@@ -121,3 +121,9 @@ mv aula_estado_sim aula_estado_202006
 ```
 
 Los datos, el estado y las listas tienen ids de clientes: no van a git.
+
+## El reporte de la clase
+
+[`clase/tablero_202009.html`](clase/tablero_202009.html) es el reporte como quedó al cerrar la clase, con 202007,
+202008 y 202009 procesados. Se abre en el navegador. Tiene sólo resultados por mes y por estrategia, sin ids de
+clientes.
